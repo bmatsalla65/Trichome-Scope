@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Trichome Scope</title>
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d1210">
+
+<!-- iOS home-screen support (Safari ignores manifest.json for these) -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TrichScope">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<style>
+  :root{
+    --ink:#0d1210;
+    --panel:#151b18;
+    --panel-2:#1c2420;
+    --line:rgba(232,227,213,0.12);
+    --clear:#bfe8e2;
+    --clear-dim:#7fa8a3;
+    --milky:#ece6d6;
+    --milky-dim:#a49f8f;
+    --amber:#d99a3f;
+    --amber-dim:#8a672f;
+    --text:#e8e3d5;
+    --text-dim:#8a9089;
+    --danger:#c96a4f;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; padding:0; height:100%; overflow:hidden;
+    background:var(--ink); color:var(--text);
+    font-family:'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  #app{ position:fixed; inset:0; display:flex; flex-direction:column; }
+
+  /* ---------- Header ---------- */
+  header{
+    padding:14px 16px 10px;
+    display:flex; align-items:baseline; justify-content:space-between;
+    z-index:5; position:relative;
+  }
+  header .brand{ display:flex; flex-direction:column; }
+  header .brand .mark{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:10px; letter-spacing:.18em; text-transform:uppercase;
+    color:var(--amber);
+  }
+  header .brand h1{
+    margin:2px 0 0; font-size:19px; font-weight:600; letter-spacing:-0.01em;
+  }
+  header .status{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:10px; color:var(--text-dim); text-align:right; line-height:1.5;
+  }
+  header .status .dot{
+    display:inline-block; width:6px; height:6px; border-radius:50%;
+    background:var(--danger); margin-right:5px; position:relative; top:-1px;
+  }
+  header .status.live .dot{ background:#8fbf8a; box-shadow:0 0 6px #8fbf8a; }
+
+  /* ---------- Viewfinder ---------- */
+  #stage{
+    position:relative; flex:1; overflow:hidden;
+    background:#000;
+  }
+  video{
+    position:absolute; top:50%; left:50%;
+    min-width:100%; min-height:100%;
+    transform:translate(-50%,-50%) scale(1);
+    transform-origin:center center;
+    object-fit:cover;
+    transition:transform .06s linear;
+  }
+  #resultCanvas{
+    position:absolute; inset:0; width:100%; height:100%;
+    object-fit:contain; display:none; background:#000;
+  }
+
+  /* reticle */
+  #reticle{
+    position:absolute; inset:0; pointer-events:none;
+    display:flex; align-items:center; justify-content:center;
+  }
+  #reticle svg{ width:64vmin; height:64vmin; opacity:.55; }
+  #reticle.hidden{ display:none; }
+
+  #hint{
+    position:absolute; left:0; right:0; bottom:14px;
+    text-align:center; font-family:'IBM Plex Mono', monospace;
+    font-size:10.5px; letter-spacing:.05em; color:var(--text-dim);
+    pointer-events:none;
+  }
+
+  /* ---------- Zoom rail ---------- */
+  #zoomRail{
+    position:absolute; right:12px; top:50%; transform:translateY(-50%);
+    display:flex; flex-direction:column; align-items:center; gap:8px;
+    z-index:4;
+  }
+  #zoomRail input[type=range]{
+    -webkit-appearance:none; appearance:none;
+    width:150px; height:150px;
+    writing-mode:vertical-lr; direction:rtl;
+    background:transparent;
+  }
+  #zoomRail input[type=range]::-webkit-slider-runnable-track{
+    width:3px; background:var(--line); border-radius:2px;
+  }
+  #zoomRail input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; appearance:none;
+    width:18px; height:18px; margin-left:-7.5px;
+    border-radius:50%; background:var(--amber); border:2px solid var(--ink);
+    box-shadow:0 0 0 1px var(--amber);
+  }
+  #zoomLabel{
+    font-family:'IBM Plex Mono', monospace; font-size:11px; color:var(--amber);
+    background:var(--panel); border:1px solid var(--line); border-radius:20px;
+    padding:3px 9px;
+  }
+
+  /* ---------- Controls ---------- */
+  #controls{
+    position:relative; z-index:5;
+    padding:16px 20px calc(18px + env(safe-area-inset-bottom));
+    background:linear-gradient(180deg, rgba(13,18,16,0) 0%, var(--ink) 32%);
+    margin-top:-70px;
+    display:flex; align-items:center; justify-content:center; gap:28px;
+  }
+  .side-btn{
+    width:46px; height:46px; border-radius:50%;
+    background:var(--panel); border:1px solid var(--line);
+    color:var(--text); display:flex; align-items:center; justify-content:center;
+    font-size:18px; cursor:pointer;
+  }
+  #shutter{
+    width:74px; height:74px; border-radius:50%;
+    background:var(--milky); border:4px solid rgba(232,227,213,.25);
+    cursor:pointer; position:relative;
+  }
+  #shutter:active{ transform:scale(.94); }
+  #shutter::after{
+    content:''; position:absolute; inset:6px; border-radius:50%;
+    border:2px solid var(--ink); opacity:.15;
+  }
+  #shutter.processing{ pointer-events:none; opacity:.5; }
+
+  /* ---------- Results panel ---------- */
+  #results{
+    position:fixed; left:0; right:0; bottom:0;
+    background:var(--panel);
+    border-top:1px solid var(--line);
+    border-radius:20px 20px 0 0;
+    transform:translateY(100%);
+    transition:transform .32s cubic-bezier(.2,.8,.2,1);
+    z-index:10;
+    max-height:78vh;
+    display:flex; flex-direction:column;
+    box-shadow:0 -12px 40px rgba(0,0,0,.5);
+  }
+  #results.open{ transform:translateY(0); }
+  #results .grabber{
+    width:36px; height:4px; border-radius:2px; background:var(--line);
+    margin:10px auto 4px;
+  }
+  #results .rhead{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:6px 20px 4px;
+  }
+  #results .rhead .mark{
+    font-family:'IBM Plex Mono', monospace; font-size:10px; letter-spacing:.18em;
+    text-transform:uppercase; color:var(--text-dim);
+  }
+  #results .rhead button{
+    background:none; border:none; color:var(--text-dim); font-size:22px;
+    line-height:1; cursor:pointer; padding:4px 6px;
+  }
+  #resultsBody{ padding:6px 20px 10px; overflow-y:auto; }
+
+  .bars{ display:flex; flex-direction:column; gap:14px; margin:14px 0 6px; }
+  .bar-row{ display:grid; grid-template-columns:84px 1fr 52px; align-items:center; gap:12px; }
+  .bar-row .swatch-label{ display:flex; align-items:center; gap:8px; font-size:13px; }
+  .bar-row .swatch{ width:11px; height:11px; border-radius:3px; flex:none; }
+  .bar-track{ height:9px; border-radius:5px; background:var(--panel-2); overflow:hidden; }
+  .bar-fill{ height:100%; border-radius:5px; width:0%; transition:width .6s cubic-bezier(.2,.8,.2,1); }
+  .bar-row .pct{
+    font-family:'IBM Plex Mono', monospace; font-size:13px; text-align:right; color:var(--text);
+  }
+
+  .swatch.clear{ background:var(--clear); }
+  .bar-fill.clear{ background:var(--clear); }
+  .swatch.milky{ background:var(--milky); }
+  .bar-fill.milky{ background:var(--milky); }
+  .swatch.amber{ background:var(--amber); }
+  .bar-fill.amber{ background:var(--amber); }
+
+  #readout{
+    font-family:'IBM Plex Mono', monospace; font-size:11px; color:var(--text-dim);
+    border-top:1px solid var(--line); margin-top:10px; padding-top:10px;
+    line-height:1.6;
+  }
+  #readout b{ color:var(--text); font-weight:600; }
+
+  .caveat{
+    margin-top:14px; padding:11px 12px; border-radius:10px;
+    background:rgba(217,154,63,.08); border:1px solid rgba(217,154,63,.25);
+    font-size:11.5px; line-height:1.55; color:var(--text-dim);
+  }
+  .caveat b{ color:var(--amber); }
+
+  .rbtns{ display:flex; gap:10px; margin-top:16px; }
+  .rbtns button{
+    flex:1; padding:12px; border-radius:11px; border:1px solid var(--line);
+    background:var(--panel-2); color:var(--text); font-size:13px; font-weight:600;
+    font-family:inherit; cursor:pointer;
+  }
+  .rbtns button.primary{ background:var(--amber); color:#1a1206; border-color:var(--amber); }
+
+  #startOverlay{
+    position:fixed; inset:0; z-index:20; background:var(--ink);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:28px;
+  }
+  #startOverlay .mark{
+    font-family:'IBM Plex Mono', monospace; font-size:11px; letter-spacing:.2em;
+    color:var(--amber); text-transform:uppercase; margin-bottom:10px;
+  }
+  #startOverlay h1{ font-size:26px; margin:0 0 10px; }
+  #startOverlay p{ color:var(--text-dim); font-size:14px; line-height:1.6; max-width:320px; margin:0 0 26px;}
+  #startOverlay button{
+    padding:15px 30px; border-radius:14px; border:none;
+    background:var(--amber); color:#1a1206; font-size:15px; font-weight:700;
+    font-family:inherit; cursor:pointer;
+  }
+  #startOverlay .err{ color:var(--danger); font-size:12.5px; margin-top:16px; max-width:300px; display:none; }
+
+  @media (prefers-reduced-motion: reduce){
+    video, #results, .bar-fill { transition:none !important; }
+  }
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <div class="brand">
+      <span class="mark">Trichome Scope</span>
+      <h1>Bud Inspector</h1>
+    </div>
+    <div class="status" id="statusLine"><span class="dot"></span>no signal</div>
+  </header>
+
+  <div id="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="resultCanvas"></canvas>
+    <div id="reticle">
+      <svg viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="38" fill="none" stroke="#e8e3d5" stroke-width="0.6"/>
+        <circle cx="50" cy="50" r="38" fill="none" stroke="#d99a3f" stroke-width="0.6" stroke-dasharray="2 6" opacity="0.7">
+          <animateTransform attributeName="transform" type="rotate" from="0 50 50" to="360 50 50" dur="18s" repeatCount="indefinite"/>
+        </circle>
+        <line x1="50" y1="4" x2="50" y2="16" stroke="#e8e3d5" stroke-width="0.6"/>
+        <line x1="50" y1="84" x2="50" y2="96" stroke="#e8e3d5" stroke-width="0.6"/>
+        <line x1="4" y1="50" x2="16" y2="50" stroke="#e8e3d5" stroke-width="0.6"/>
+        <line x1="84" y1="50" x2="96" y2="50" stroke="#e8e3d5" stroke-width="0.6"/>
+      </svg>
+    </div>
+    <div id="hint">Fill the circle with the bud surface, then capture</div>
+    <div id="zoomRail">
+      <span id="zoomLabel">1.0×</span>
+      <input type="range" id="zoomSlider" min="1" max="6" step="0.1" value="1">
+    </div>
+  </div>
+
+  <div id="controls">
+    <div class="side-btn" id="switchCam" title="Switch camera">⟲</div>
+    <div id="shutter" title="Capture"></div>
+    <div class="side-btn" id="torchBtn" title="Torch" style="display:none;">✦</div>
+  </div>
+
+  <div id="results">
+    <div class="grabber"></div>
+    <div class="rhead">
+      <span class="mark">Analysis</span>
+      <button id="closeResults">×</button>
+    </div>
+    <div id="resultsBody">
+      <div class="bars">
+        <div class="bar-row">
+          <div class="swatch-label"><span class="swatch clear"></span>Clear</div>
+          <div class="bar-track"><div class="bar-fill clear" id="barClear"></div></div>
+          <div class="pct" id="pctClear">0%</div>
+        </div>
+        <div class="bar-row">
+          <div class="swatch-label"><span class="swatch milky"></span>Milky</div>
+          <div class="bar-track"><div class="bar-fill milky" id="barMilky"></div></div>
+          <div class="pct" id="pctMilky">0%</div>
+        </div>
+        <div class="bar-row">
+          <div class="swatch-label"><span class="swatch amber"></span>Amber</div>
+          <div class="bar-track"><div class="bar-fill amber" id="barAmber"></div></div>
+          <div class="pct" id="pctAmber">0%</div>
+        </div>
+      </div>
+      <div id="readout"></div>
+      <div class="caveat"><b>Read this before trusting the number:</b> this is a pixel-color estimate, not a verified trichome count. Leaf edges, glare, and low resolution can shift the result — it's a repeatable trend indicator, best used the same way each session (same zoom, same light), not a lab measurement.</div>
+      <div class="rbtns">
+        <button id="retakeBtn">Retake</button>
+        <button id="doneBtn" class="primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="startOverlay">
+    <div class="mark">Trichome Scope</div>
+    <h1>Get a closer look</h1>
+    <p>This tool uses your camera to zoom in on the bud surface and estimate the clear / milky / amber trichome mix from color, right on your device. Nothing is uploaded anywhere.</p>
+    <button id="startBtn">Enable camera</button>
+    <div class="err" id="startErr"></div>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  const video = document.getElementById('video');
+  const stage = document.getElementById('stage');
+  const zoomSlider = document.getElementById('zoomSlider');
+  const zoomLabel = document.getElementById('zoomLabel');
+  const shutter = document.getElementById('shutter');
+  const switchCamBtn = document.getElementById('switchCam');
+  const torchBtn = document.getElementById('torchBtn');
+  const statusLine = document.getElementById('statusLine');
+  const resultsPanel = document.getElementById('results');
+  const resultCanvas = document.getElementById('resultCanvas');
+  const reticle = document.getElementById('reticle');
+  const hint = document.getElementById('hint');
+  const startOverlay = document.getElementById('startOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const startErr = document.getElementById('startErr');
+
+  let stream = null;
+  let track = null;
+  let currentFacing = 'environment';
+  let nativeZoomSupported = false;
+  let zoomCaps = null;
+  let torchOn = false;
+  let devices = [];
+
+  // ---------- Camera setup ----------
+  async function startCamera(facing){
+    stopCamera();
+    const constraints = {
+      audio:false,
+      video:{
+        facingMode: { ideal: facing },
+        width:{ ideal: 1920 },
+        height:{ ideal: 1920 }
+      }
+    };
+    stream = await navigator.mediaDevices.getUserMedia(constraints);
+    video.srcObject = stream;
+    track = stream.getVideoTracks()[0];
+    await video.play();
+
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.zoom){
+      nativeZoomSupported = true;
+      zoomCaps = caps.zoom;
+      zoomSlider.min = caps.zoom.min;
+      zoomSlider.max = Math.min(caps.zoom.max, 10);
+      zoomSlider.step = caps.zoom.step || 0.1;
+      zoomSlider.value = caps.zoom.min;
+    } else {
+      nativeZoomSupported = false;
+      zoomSlider.min = 1; zoomSlider.max = 6; zoomSlider.step = 0.1; zoomSlider.value = 1;
+    }
+    applyZoom(parseFloat(zoomSlider.value));
+
+    if (caps.torch){
+      torchBtn.style.display = 'flex';
+    } else {
+      torchBtn.style.display = 'none';
+    }
+
+    statusLine.classList.add('live');
+    statusLine.innerHTML = '<span class="dot"></span>live · ' + (nativeZoomSupported ? 'optical zoom' : 'digital zoom');
+  }
+
+  function stopCamera(){
+    if (stream){
+      stream.getTracks().forEach(t=>t.stop());
+      stream = null; track = null;
+    }
+  }
+
+  function applyZoom(val){
+    zoomLabel.textContent = val.toFixed(1) + '×';
+    if (nativeZoomSupported && track){
+      track.applyConstraints({ advanced:[{ zoom: val }] }).catch(()=>{
+        video.style.transform = `translate(-50%,-50%) scale(${val})`;
+      });
+    } else {
+      video.style.transform = `translate(-50%,-50%) scale(${val})`;
+    }
+  }
+
+  zoomSlider.addEventListener('input', (e)=>{
+    applyZoom(parseFloat(e.target.value));
+  });
+
+  switchCamBtn.addEventListener('click', async ()=>{
+    currentFacing = currentFacing === 'environment' ? 'user' : 'environment';
+    try{ await startCamera(currentFacing); } catch(e){ console.error(e); }
+  });
+
+  torchBtn.addEventListener('click', async ()=>{
+    if (!track) return;
+    torchOn = !torchOn;
+    try{
+      await track.applyConstraints({ advanced:[{ torch: torchOn }] });
+      torchBtn.style.color = torchOn ? '#d99a3f' : '';
+    }catch(e){ /* torch not supported mid-stream on some devices */ }
+  });
+
+  startBtn.addEventListener('click', async ()=>{
+    try{
+      await startCamera(currentFacing);
+      startOverlay.style.display = 'none';
+    }catch(err){
+      startErr.style.display = 'block';
+      startErr.textContent = 'Camera access failed: ' + (err.message || err.name || 'unknown error') + '. Check your browser camera permission and try again.';
+    }
+  });
+
+  // ---------- Capture + analysis ----------
+  shutter.addEventListener('click', ()=>{
+    if (!stream) return;
+    shutter.classList.add('processing');
+    setTimeout(runCapture, 30); // let the UI update before the heavy loop
+  });
+
+  function runCapture(){
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh){ shutter.classList.remove('processing'); return; }
+
+    // account for CSS digital zoom by cropping to the visible center region
+    const zoomVal = nativeZoomSupported ? 1 : parseFloat(zoomSlider.value);
+    const cropW = vw / zoomVal, cropH = vh / zoomVal;
+    const sx = (vw - cropW) / 2, sy = (vh - cropH) / 2;
+
+    // downscale for performance
+    const maxDim = 900;
+    const scale = Math.min(1, maxDim / Math.max(cropW, cropH));
+    const outW = Math.round(cropW * scale), outH = Math.round(cropH * scale);
+
+    const cnv = document.createElement('canvas');
+    cnv.width = outW; cnv.height = outH;
+    const ctx = cnv.getContext('2d');
+    ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
+
+    const imgData = ctx.getImageData(0,0,outW,outH);
+    const data = imgData.data;
+
+    let amberCount=0, milkyCount=0, clearCount=0;
+
+    for (let i=0; i<data.length; i+=4){
+      const r=data[i], g=data[i+1], b=data[i+2];
+      const {h,s,v} = rgbToHsv(r,g,b); // h:0-360, s:0-1, v:0-1
+
+      if (v <= 0.47) continue; // not a bright/candidate pixel
+
+      const isAmber = (h>=16 && h<=50) && (s>0.235) && (v>0.353);
+      const isMilky = !isAmber && (s<0.157) && (v>0.588) && (v<=0.96);
+      const isClear = !isAmber && (s<0.098) && (v>0.96);
+
+      if (isAmber){ amberCount++; data[i]=217;data[i+1]=154;data[i+2]=63; data[i+3]=255; }
+      else if (isMilky){ milkyCount++; data[i]=236;data[i+1]=230;data[i+2]=214; data[i+3]=255; }
+      else if (isClear){ clearCount++; data[i]=191;data[i+1]=232;data[i+2]=226; data[i+3]=255; }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+
+    const total = amberCount + milkyCount + clearCount;
+    const pClear = total ? (100*clearCount/total) : 0;
+    const pMilky = total ? (100*milkyCount/total) : 0;
+    const pAmber = total ? (100*amberCount/total) : 0;
+
+    showResults(cnv, {pClear, pMilky, pAmber, total, px: outW*outH});
+    shutter.classList.remove('processing');
+  }
+
+  function rgbToHsv(r,g,b){
+    r/=255; g/=255; b/=255;
+    const max=Math.max(r,g,b), min=Math.min(r,g,b);
+    const v=max, d=max-min;
+    const s = max===0 ? 0 : d/max;
+    let h=0;
+    if (d!==0){
+      switch(max){
+        case r: h = ((g-b)/d + (g<b?6:0)); break;
+        case g: h = ((b-r)/d + 2); break;
+        case b: h = ((r-g)/d + 4); break;
+      }
+      h *= 60;
+    }
+    return {h,s,v};
+  }
+
+  function showResults(canvasEl, res){
+    resultCanvas.width = canvasEl.width;
+    resultCanvas.height = canvasEl.height;
+    const c2 = resultCanvas.getContext('2d');
+    c2.drawImage(canvasEl, 0, 0);
+    resultCanvas.style.display = 'block';
+    reticle.classList.add('hidden');
+    hint.style.display = 'none';
+
+    document.getElementById('barClear').style.width = res.pClear + '%';
+    document.getElementById('barMilky').style.width = res.pMilky + '%';
+    document.getElementById('barAmber').style.width = res.pAmber + '%';
+    document.getElementById('pctClear').textContent = res.pClear.toFixed(1) + '%';
+    document.getElementById('pctMilky').textContent = res.pMilky.toFixed(1) + '%';
+    document.getElementById('pctAmber').textContent = res.pAmber.toFixed(1) + '%';
+
+    document.getElementById('readout').innerHTML =
+      `<b>${res.total.toLocaleString()}</b> trichome-classified px of <b>${res.px.toLocaleString()}</b> sampled &middot; zoom <b>${zoomLabel.textContent}</b>`;
+
+    resultsPanel.classList.add('open');
+  }
+
+  document.getElementById('closeResults').addEventListener('click', closeResults);
+  document.getElementById('doneBtn').addEventListener('click', closeResults);
+  document.getElementById('retakeBtn').addEventListener('click', ()=>{
+    closeResults();
+  });
+
+  function closeResults(){
+    resultsPanel.classList.remove('open');
+    resultCanvas.style.display = 'none';
+    reticle.classList.remove('hidden');
+    hint.style.display = 'block';
+  }
+
+})();
+
+if ('serviceWorker' in navigator){
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('service-worker.js').catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
